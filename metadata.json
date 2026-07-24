@@ -1,0 +1,6 @@
+{
+  "name": "ProjectFlow",
+  "description": "Enterprise project management and expense tracking platform with interactive dashboards, task kanban, budgets, and team workflows.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
