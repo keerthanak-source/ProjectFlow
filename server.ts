@@ -1,7 +1,11 @@
+import { config as loadEnv } from 'dotenv';
 import express from 'express';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI } from '@google/genai';
+import { isSupabaseConfigured } from './src/services/supabaseServer';
+import { getSupabaseServer } from './src/services/supabaseServer';
+import * as supabaseRepository from './src/services/supabaseRepository';
 import {
   teamMembers,
   initialProjects,
@@ -23,6 +27,9 @@ import {
   WorkspaceIssue,
 } from './src/types';
 
+loadEnv({ path: '.env.local' });
+loadEnv({ path: 'supabase/.env.local', override: false });
+
 // Initialize In-Memory Data Store (Backing API persistence)
 let projects: Project[] = [...initialProjects];
 let tasks: Task[] = [...initialTasks];
@@ -34,7 +41,11 @@ let issues: WorkspaceIssue[] = [...initialIssues];
 
 async function startServer() {
   const app = express();
-  const PORT = 3000;
+  const PORT = Number(process.env.PORT || 3000);
+
+  if (isSupabaseConfigured()) {
+    await supabaseRepository.seedIfEmpty();
+  }
 
   app.use(express.json());
 
@@ -49,21 +60,51 @@ async function startServer() {
   // ==========================================
 
   // 1. Health & Server Status
-  app.get('/api/health', (req, res) => {
+  app.get('/api/health', async (req, res) => {
+    let supabaseStatus: 'connected' | 'not_configured' | 'schema_missing' | 'error' = 'not_configured';
+    if (isSupabaseConfigured()) {
+      try {
+        const { error } = await getSupabaseServer()
+          .from('team_members')
+          .select('id', { head: true, count: 'exact' });
+        supabaseStatus = error ? 'schema_missing' : 'connected';
+      } catch {
+        supabaseStatus = 'error';
+      }
+    }
+
     res.json({
       status: 'ok',
       timestamp: new Date().toISOString(),
       version: '1.0.0',
       aiConfigured: !!process.env.GEMINI_API_KEY,
+      supabaseConfigured: isSupabaseConfigured(),
+      supabaseStatus,
     });
   });
 
   // 2. Projects API
-  app.get('/api/projects', (req, res) => {
+  app.get('/api/projects', async (req, res) => {
+    if (isSupabaseConfigured()) {
+      try {
+        return res.json({ success: true, data: await supabaseRepository.listProjects() });
+      } catch (error: any) {
+        return res.status(500).json({ success: false, error: error.message || 'Failed to load projects' });
+      }
+    }
     res.json({ success: true, data: projects });
   });
 
-  app.get('/api/projects/:id', (req, res) => {
+  app.get('/api/projects/:id', async (req, res) => {
+    if (isSupabaseConfigured()) {
+      try {
+        const project = await supabaseRepository.getProject(req.params.id);
+        if (!project) return res.status(404).json({ success: false, error: 'Project not found' });
+        return res.json({ success: true, data: project });
+      } catch (error: any) {
+        return res.status(500).json({ success: false, error: error.message || 'Failed to load project' });
+      }
+    }
     const project = projects.find(p => p.id === req.params.id);
     if (!project) {
       return res.status(404).json({ success: false, error: 'Project not found' });
@@ -71,10 +112,25 @@ async function startServer() {
     res.json({ success: true, data: project });
   });
 
-  app.post('/api/projects', (req, res) => {
+  app.post('/api/projects', async (req, res) => {
     const { name, code, description, department, budget, startDate, endDate, leadId } = req.body;
     if (!name || !code) {
       return res.status(400).json({ success: false, error: 'Name and code are required' });
+    }
+
+    if (isSupabaseConfigured()) {
+      try {
+        const project = await supabaseRepository.createProject({
+          name, code, description: description || '', department: department || 'Engineering',
+          budget: Number(budget) || 50000,
+          startDate: startDate || new Date().toISOString().split('T')[0],
+          endDate: endDate || new Date(Date.now() + 90 * 86400000).toISOString().split('T')[0],
+          leadId: leadId || team[0].id,
+        });
+        return res.status(201).json({ success: true, data: project });
+      } catch (error: any) {
+        return res.status(500).json({ success: false, error: error.message || 'Failed to create project' });
+      }
     }
 
     const lead = team.find(t => t.id === leadId) || team[0];
@@ -109,7 +165,16 @@ async function startServer() {
     res.status(201).json({ success: true, data: newProject });
   });
 
-  app.put('/api/projects/:id', (req, res) => {
+  app.put('/api/projects/:id', async (req, res) => {
+    if (isSupabaseConfigured()) {
+      try {
+        const project = await supabaseRepository.updateProject(req.params.id, req.body);
+        if (!project) return res.status(404).json({ success: false, error: 'Project not found' });
+        return res.json({ success: true, data: project });
+      } catch (error: any) {
+        return res.status(500).json({ success: false, error: error.message || 'Failed to update project' });
+      }
+    }
     const index = projects.findIndex(p => p.id === req.params.id);
     if (index === -1) {
       return res.status(404).json({ success: false, error: 'Project not found' });
@@ -119,7 +184,15 @@ async function startServer() {
     res.json({ success: true, data: projects[index] });
   });
 
-  app.delete('/api/projects/:id', (req, res) => {
+  app.delete('/api/projects/:id', async (req, res) => {
+    if (isSupabaseConfigured()) {
+      try {
+        await supabaseRepository.deleteProject(req.params.id);
+        return res.json({ success: true, message: 'Project and associated items deleted' });
+      } catch (error: any) {
+        return res.status(500).json({ success: false, error: error.message || 'Failed to delete project' });
+      }
+    }
     const id = req.params.id;
     projects = projects.filter(p => p.id !== id);
     tasks = tasks.filter(t => t.projectId !== id);
@@ -128,7 +201,15 @@ async function startServer() {
   });
 
   // 3. Tasks API
-  app.get('/api/tasks', (req, res) => {
+  app.get('/api/tasks', async (req, res) => {
+    if (isSupabaseConfigured()) {
+      try {
+        const projectId = typeof req.query.projectId === 'string' ? req.query.projectId : undefined;
+        return res.json({ success: true, data: await supabaseRepository.listTasks(projectId) });
+      } catch (error: any) {
+        return res.status(500).json({ success: false, error: error.message || 'Failed to load tasks' });
+      }
+    }
     const { projectId } = req.query;
     if (projectId) {
       return res.json({ success: true, data: tasks.filter(t => t.projectId === projectId) });
@@ -136,10 +217,23 @@ async function startServer() {
     res.json({ success: true, data: tasks });
   });
 
-  app.post('/api/tasks', (req, res) => {
+  app.post('/api/tasks', async (req, res) => {
     const { title, description, projectId, priority, dueDate, assigneeId, estimatedHours } = req.body;
     if (!title || !projectId) {
       return res.status(400).json({ success: false, error: 'Title and projectId are required' });
+    }
+
+    if (isSupabaseConfigured()) {
+      try {
+        const task = await supabaseRepository.createTask({
+          title, description: description || '', projectId, assigneeId: assigneeId || currentUser.id,
+          priority: priority || 'Medium', status: 'To Do', dueDate: dueDate || 'Next Week', progress: 0,
+          estimatedHours: Number(estimatedHours) || 8, loggedHours: 0,
+        } as any);
+        return res.status(201).json({ success: true, data: task });
+      } catch (error: any) {
+        return res.status(500).json({ success: false, error: error.message || 'Failed to create task' });
+      }
     }
 
     const proj = projects.find(p => p.id === projectId);
@@ -169,7 +263,16 @@ async function startServer() {
     res.status(201).json({ success: true, data: newTask });
   });
 
-  app.put('/api/tasks/:id', (req, res) => {
+  app.put('/api/tasks/:id', async (req, res) => {
+    if (isSupabaseConfigured()) {
+      try {
+        const task = await supabaseRepository.updateTask(req.params.id, req.body);
+        if (!task) return res.status(404).json({ success: false, error: 'Task not found' });
+        return res.json({ success: true, data: task });
+      } catch (error: any) {
+        return res.status(500).json({ success: false, error: error.message || 'Failed to update task' });
+      }
+    }
     const index = tasks.findIndex(t => t.id === req.params.id);
     if (index === -1) {
       return res.status(404).json({ success: false, error: 'Task not found' });
@@ -195,7 +298,15 @@ async function startServer() {
     res.json({ success: true, data: tasks[index] });
   });
 
-  app.delete('/api/tasks/:id', (req, res) => {
+  app.delete('/api/tasks/:id', async (req, res) => {
+    if (isSupabaseConfigured()) {
+      try {
+        await supabaseRepository.deleteTask(req.params.id);
+        return res.json({ success: true, message: 'Task deleted' });
+      } catch (error: any) {
+        return res.status(500).json({ success: false, error: error.message || 'Failed to delete task' });
+      }
+    }
     const t = tasks.find(item => item.id === req.params.id);
     if (t) {
       const proj = projects.find(p => p.id === t.projectId);
@@ -212,7 +323,16 @@ async function startServer() {
   });
 
   // 4. Expenses API
-  app.get('/api/expenses', (req, res) => {
+  app.get('/api/expenses', async (req, res) => {
+    if (isSupabaseConfigured()) {
+      try {
+        const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+        const category = typeof req.query.category === 'string' ? req.query.category : undefined;
+        return res.json({ success: true, data: await supabaseRepository.listExpenses(status, category) });
+      } catch (error: any) {
+        return res.status(500).json({ success: false, error: error.message || 'Failed to load expenses' });
+      }
+    }
     const { status, category } = req.query;
     let filtered = expenses;
     if (status) {
@@ -224,10 +344,27 @@ async function startServer() {
     res.json({ success: true, data: filtered });
   });
 
-  app.post('/api/expenses', (req, res) => {
+  app.post('/api/expenses', async (req, res) => {
     const { title, category, amount, projectId, notes } = req.body;
     if (!title || !amount) {
       return res.status(400).json({ success: false, error: 'Title and amount required' });
+    }
+
+    if (isSupabaseConfigured()) {
+      try {
+        const expense = await supabaseRepository.createExpense({
+          title, category: category || 'Software', amount: Number(amount), projectId,
+          notes, submittedById: currentUser.id,
+        });
+        await supabaseRepository.createNotification({
+          title: 'New Expense Claim',
+          message: `${currentUser.name} submitted "${title}" for $${Number(amount).toLocaleString()}`,
+          type: 'approval',
+        });
+        return res.status(201).json({ success: true, data: expense });
+      } catch (error: any) {
+        return res.status(500).json({ success: false, error: error.message || 'Failed to create expense' });
+      }
     }
 
     const proj = projects.find(p => p.id === projectId) || projects[0];
@@ -259,7 +396,24 @@ async function startServer() {
     res.status(201).json({ success: true, data: newExpense });
   });
 
-  app.put('/api/expenses/:id/approve', (req, res) => {
+  app.put('/api/expenses/:id/approve', async (req, res) => {
+    if (isSupabaseConfigured()) {
+      try {
+        const existingExpense = (await supabaseRepository.listExpenses()).find(expense => expense.id === req.params.id);
+        const expense = await supabaseRepository.approveExpense(req.params.id);
+        if (!expense) return res.status(404).json({ success: false, error: 'Expense not found' });
+        if (existingExpense?.status !== 'Approved') {
+          await supabaseRepository.createNotification({
+            title: 'Expense Approved',
+            message: `Expense "${expense.title}" was approved for $${expense.amount.toLocaleString()}.`,
+            type: 'approval',
+          });
+        }
+        return res.json({ success: true, data: expense });
+      } catch (error: any) {
+        return res.status(500).json({ success: false, error: error.message || 'Failed to approve expense' });
+      }
+    }
     const exp = expenses.find(e => e.id === req.params.id);
     if (!exp) {
       return res.status(404).json({ success: false, error: 'Expense not found' });
@@ -281,7 +435,24 @@ async function startServer() {
     res.json({ success: true, data: exp });
   });
 
-  app.put('/api/expenses/:id/reject', (req, res) => {
+  app.put('/api/expenses/:id/reject', async (req, res) => {
+    if (isSupabaseConfigured()) {
+      try {
+        const existingExpense = (await supabaseRepository.listExpenses()).find(expense => expense.id === req.params.id);
+        const expense = await supabaseRepository.rejectExpense(req.params.id);
+        if (!expense) return res.status(404).json({ success: false, error: 'Expense not found' });
+        if (existingExpense?.status !== 'Rejected') {
+          await supabaseRepository.createNotification({
+            title: 'Expense Rejected',
+            message: `Expense "${expense.title}" was rejected.`,
+            type: 'approval',
+          });
+        }
+        return res.json({ success: true, data: expense });
+      } catch (error: any) {
+        return res.status(500).json({ success: false, error: error.message || 'Failed to reject expense' });
+      }
+    }
     const exp = expenses.find(e => e.id === req.params.id);
     if (!exp) {
       return res.status(404).json({ success: false, error: 'Expense not found' });
@@ -292,11 +463,27 @@ async function startServer() {
   });
 
   // 5. Budgets API
-  app.get('/api/budgets', (req, res) => {
+  app.get('/api/budgets', async (req, res) => {
+    if (isSupabaseConfigured()) {
+      try {
+        return res.json({ success: true, data: await supabaseRepository.listBudgets() });
+      } catch (error: any) {
+        return res.status(500).json({ success: false, error: error.message || 'Failed to load budgets' });
+      }
+    }
     res.json({ success: true, data: budgets });
   });
 
-  app.put('/api/budgets/:id', (req, res) => {
+  app.put('/api/budgets/:id', async (req, res) => {
+    if (isSupabaseConfigured()) {
+      try {
+        const budget = await supabaseRepository.updateBudget(req.params.id, Number(req.body.allocated));
+        if (!budget) return res.status(404).json({ success: false, error: 'Budget category not found' });
+        return res.json({ success: true, data: budget });
+      } catch (error: any) {
+        return res.status(500).json({ success: false, error: error.message || 'Failed to update budget' });
+      }
+    }
     const b = budgets.find(item => item.id === req.params.id);
     if (!b) {
       return res.status(404).json({ success: false, error: 'Budget category not found' });
@@ -310,14 +497,32 @@ async function startServer() {
   });
 
   // 6. Team API
-  app.get('/api/team', (req, res) => {
+  app.get('/api/team', async (req, res) => {
+    if (isSupabaseConfigured()) {
+      try {
+        return res.json({ success: true, data: await supabaseRepository.listTeam() });
+      } catch (error: any) {
+        return res.status(500).json({ success: false, error: error.message || 'Failed to load team' });
+      }
+    }
     res.json({ success: true, data: team });
   });
 
-  app.post('/api/team', (req, res) => {
+  app.post('/api/team', async (req, res) => {
     const { name, email, role, department } = req.body;
     if (!name || !email) {
       return res.status(400).json({ success: false, error: 'Name and email are required' });
+    }
+
+    if (isSupabaseConfigured()) {
+      try {
+        const member = await supabaseRepository.createTeamMember({
+          name, email, role: role || 'Member', department: department || 'Engineering',
+        });
+        return res.status(201).json({ success: true, data: member });
+      } catch (error: any) {
+        return res.status(500).json({ success: false, error: error.message || 'Failed to add team member' });
+      }
     }
 
     const nameParts = name.trim().split(' ');
@@ -341,16 +546,39 @@ async function startServer() {
   });
 
   // 7. Notifications API
-  app.get('/api/notifications', (req, res) => {
+  app.get('/api/notifications', async (req, res) => {
+    if (isSupabaseConfigured()) {
+      try {
+        return res.json({ success: true, data: await supabaseRepository.listNotifications() });
+      } catch (error: any) {
+        return res.status(500).json({ success: false, error: error.message || 'Failed to load notifications' });
+      }
+    }
     res.json({ success: true, data: notifications });
   });
 
-  app.put('/api/notifications/read-all', (req, res) => {
+  app.put('/api/notifications/read-all', async (req, res) => {
+    if (isSupabaseConfigured()) {
+      try {
+        await supabaseRepository.markAllNotificationsRead();
+        return res.json({ success: true, message: 'All notifications marked as read' });
+      } catch (error: any) {
+        return res.status(500).json({ success: false, error: error.message || 'Failed to update notifications' });
+      }
+    }
     notifications = notifications.map(n => ({ ...n, read: true }));
     res.json({ success: true, message: 'All notifications marked as read' });
   });
 
-  app.put('/api/notifications/:id/read', (req, res) => {
+  app.put('/api/notifications/:id/read', async (req, res) => {
+    if (isSupabaseConfigured()) {
+      try {
+        const notification = await supabaseRepository.markNotificationRead(req.params.id);
+        return res.json({ success: true, data: notification });
+      } catch (error: any) {
+        return res.status(500).json({ success: false, error: error.message || 'Failed to update notification' });
+      }
+    }
     const n = notifications.find(item => item.id === req.params.id);
     if (n) {
       n.read = true;
@@ -359,17 +587,61 @@ async function startServer() {
   });
 
   // 8. Issues API
-  app.get('/api/issues', (req, res) => {
+  app.get('/api/issues', async (req, res) => {
+    if (isSupabaseConfigured()) {
+      try {
+        return res.json({ success: true, data: await supabaseRepository.listIssues() });
+      } catch (error: any) {
+        return res.status(500).json({ success: false, error: error.message || 'Failed to load issues' });
+      }
+    }
     res.json({ success: true, data: issues });
   });
 
-  app.put('/api/issues/:id/resolve', (req, res) => {
+  app.put('/api/issues/:id/resolve', async (req, res) => {
+    if (isSupabaseConfigured()) {
+      try {
+        await supabaseRepository.resolveIssue(req.params.id);
+        return res.json({ success: true, message: 'Issue resolved' });
+      } catch (error: any) {
+        return res.status(500).json({ success: false, error: error.message || 'Failed to resolve issue' });
+      }
+    }
     issues = issues.filter(i => i.id !== req.params.id);
     res.json({ success: true, message: 'Issue resolved' });
   });
 
   // 9. Analytics Summary API
-  app.get('/api/analytics', (req, res) => {
+  app.get('/api/analytics', async (req, res) => {
+    if (isSupabaseConfigured()) {
+      try {
+        const [supabaseBudgets, supabaseProjects, supabaseExpenses, supabaseIssues, supabaseTeam] = await Promise.all([
+          supabaseRepository.listBudgets(),
+          supabaseRepository.listProjects(),
+          supabaseRepository.listExpenses(),
+          supabaseRepository.listIssues(),
+          supabaseRepository.listTeam(),
+        ]);
+        const totalAllocated = supabaseBudgets.reduce((sum, budget) => sum + budget.allocated, 0);
+        const totalSpent = supabaseBudgets.reduce((sum, budget) => sum + budget.spent, 0);
+        const pendingExpenses = supabaseExpenses.filter(expense => expense.status === 'Pending');
+        return res.json({
+          success: true,
+          data: {
+            totalAllocated,
+            totalSpent,
+            utilizationRate: totalAllocated > 0 ? Math.round((totalSpent / totalAllocated) * 100) : 0,
+            activeProjectsCount: supabaseProjects.filter(project => project.status === 'Active').length,
+            pendingExpensesCount: pendingExpenses.length,
+            pendingExpensesAmount: pendingExpenses.reduce((sum, expense) => sum + expense.amount, 0),
+            openIssuesCount: supabaseIssues.length,
+            teamCount: supabaseTeam.length,
+          },
+        });
+      } catch (error: any) {
+        return res.status(500).json({ success: false, error: error.message || 'Failed to load analytics' });
+      }
+    }
     const totalAllocated = budgets.reduce((sum, b) => sum + b.allocated, 0);
     const totalSpent = budgets.reduce((sum, b) => sum + b.spent, 0);
     const activeProjectsCount = projects.filter(p => p.status === 'Active').length;
@@ -397,9 +669,17 @@ async function startServer() {
   app.post('/api/ai/analyze-project', async (req, res) => {
     try {
       const { projectId } = req.body;
-      const proj = projects.find(p => p.id === projectId) || projects[0];
-      const projTasks = tasks.filter(t => t.projectId === proj.id);
-      const projExpenses = expenses.filter(e => e.projectId === proj.id);
+      const data = isSupabaseConfigured()
+        ? await Promise.all([
+          supabaseRepository.getProject(projectId),
+          supabaseRepository.listTasks(projectId),
+          supabaseRepository.listExpenses(),
+        ])
+        : [projects.find(p => p.id === projectId) || projects[0], tasks.filter(t => t.projectId === projectId), expenses] as const;
+      const proj = data[0];
+      const projTasks = data[1];
+      const projExpenses = data[2].filter(expense => expense.projectId === proj?.id);
+      if (!proj) return res.status(404).json({ success: false, error: 'Project not found' });
 
       if (!ai) {
         return res.json({
@@ -463,7 +743,10 @@ Format response as strict valid JSON:
   // ==========================================
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: { port: Number(process.env.VITE_HMR_PORT || 24678) },
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
