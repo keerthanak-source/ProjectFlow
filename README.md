@@ -108,7 +108,8 @@ The application will be available on the local development server.
 
 ## 📸 Screenshots
 
-<img width="1608" height="867" alt="Screenshot 2026-07-25 232108" src="https://github.com/user-attachments/assets/fc92cbd8-dcc6-4a22-b6df-ed07a7c59d8f" />
+<img width="1917" height="927" alt="image" src="https://github.com/user-attachments/assets/060c7ff4-c0be-4f57-988d-afe558bbe7ce" />
+
 
 
 ## 👩‍💻 Author
