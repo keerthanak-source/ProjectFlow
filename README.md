@@ -1,17 +1,79 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
-* Node.js and, for persistence, a Supabase project or the Supabase CLI with Docker.
+# IT & Finance Management System
 
+An IT & Finance Management System built using React, Vite, TypeScript, Tailwind CSS, and Supabase. The application helps organizations manage projects, tasks, expenses, reports, and team activities through an interactive dashboard.
 
-1. Install dependencies:
-   `npm install`
-2. Create `.env.local` from `.env.example` and set `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`.
-3. Run `supabase/schema.sql` in the Supabase SQL Editor (or apply it with the Supabase CLI).
-4. Set `GEMINI_API_KEY` if AI project analysis is needed.
-5. Run the app:
-   `npm run dev`
+## Features
 
-The server keeps the existing API response shapes under `/api`, and the service-role key is used only by the Express server. Never put `SUPABASE_SERVICE_ROLE_KEY` in frontend code or expose it through Vite.
+- 📊 Dashboard with analytics
+- 📁 Project Management
+- ✅ Task Management
+- 💰 Expense Management
+- 📈 Reports and Analytics
+- 👥 Team Management
+- 🔔 Notifications
+- 🌙 Dark & Light Mode
+- ☁️ Supabase Integration
+- 🇮🇳 Indian Rupee (₹) Support
 
-Projects, tasks, and expenses now persist through Supabase when the Supabase environment variables are present. Budgets, team members, notifications, issues, and analytics still use the demo in-memory data until their routes are migrated.
+## Technologies Used
+
+- React
+- Vite
+- TypeScript
+- Tailwind CSS
+- shadcn/ui
+- Supabase
+- Express.js
+
+## Installation
+
+1. Clone the repository
+
+```bash
+git clone <your-repository-url>
+```
+
+2. Install dependencies
+
+```bash
+npm install
+```
+
+3. Configure environment variables
+
+Create a `.env.local` file and add your Supabase credentials:
+
+```env
+SUPABASE_URL=your_supabase_url
+SUPABASE_ANON_KEY=your_supabase_anon_key
+```
+
+4. Start the development server
+
+```bash
+npm run dev
+```
+
+## Project Structure
+
+```
+src/
+├── components/
+├── context/
+├── data/
+├── lib/
+├── services/
+└── App.tsx
+```
+
+## Future Enhancements
+
+- AI-powered financial insights
+- Invoice generation
+- Email notifications
+- Advanced reporting
+- Mobile application
+
+## License
+
+This project is developed for educational purposes.

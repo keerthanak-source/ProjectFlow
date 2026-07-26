@@ -5,7 +5,7 @@ import { Settings, Building, Bell, Lock, Globe, Save } from 'lucide-react';
 export const SettingsView: React.FC = () => {
   const { theme, toggleTheme } = useApp();
   const [workspaceName, setWorkspaceName] = useState('ProjectFlow Enterprise');
-  const [currency, setCurrency] = useState('USD ($)');
+  const [currency, setCurrency] = useState('INR (₹)');
   const [timezone, setTimezone] = useState('UTC-07:00 (Pacific Time)');
   const [saved, setSaved] = useState(false);
 
@@ -55,6 +55,7 @@ export const SettingsView: React.FC = () => {
                 onChange={e => setCurrency(e.target.value)}
                 className="w-full px-3 py-2 bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl text-zinc-900 dark:text-zinc-100"
               >
+                <option value="INR (₹)">INR (₹)</option>
                 <option value="USD ($)">USD ($)</option>
                 <option value="EUR (€)">EUR (€)</option>
                 <option value="GBP (£)">GBP (£)</option>

@@ -1,5 +1,7 @@
 import { config as loadEnv } from 'dotenv';
 import express from 'express';
+import fs from 'fs';
+import net from 'net';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI } from '@google/genai';
@@ -39,9 +41,34 @@ let team: TeamMember[] = [...teamMembers];
 let notifications: NotificationItem[] = [...initialNotifications];
 let issues: WorkspaceIssue[] = [...initialIssues];
 
+async function isPortFree(port: number, host: string): Promise<boolean> {
+  return new Promise(resolve => {
+    const server = net.createServer();
+    server.unref();
+    server.on('error', () => resolve(false));
+    server.listen(port, host, () => {
+      server.close(() => resolve(true));
+    });
+  });
+}
+
+async function findFreePort(startPort: number, maxAttempts = 20): Promise<number> {
+  for (let port = startPort; port < startPort + maxAttempts; port += 1) {
+    const ipv6Free = await isPortFree(port, '::');
+    if (ipv6Free) {
+      return port;
+    }
+  }
+  throw new Error(`Unable to find a free port between ${startPort} and ${startPort + maxAttempts - 1}`);
+}
+
 async function startServer() {
+  process.env.NODE_ENV = process.env.NODE_ENV || (process.env.npm_lifecycle_event === 'start' ? 'production' : 'development');
+
   const app = express();
-  const PORT = Number(process.env.PORT || 3000);
+  const requestedPort = Number(process.env.PORT || 3001);
+  const BIND_HOST = '127.0.0.1';
+  const PORT = await findFreePort(requestedPort);
 
   if (isSupabaseConfigured()) {
     await supabaseRepository.seedIfEmpty();
@@ -745,11 +772,25 @@ Format response as strict valid JSON:
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
-        hmr: { port: Number(process.env.VITE_HMR_PORT || 24678) },
+        watch: process.env.DISABLE_HMR === 'true' ? null : {},
       },
       appType: 'spa',
     });
     app.use(vite.middlewares);
+
+    app.use('*', async (req, res, next) => {
+      const url = req.originalUrl;
+      try {
+        const template = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf-8');
+        const html = await vite.transformIndexHtml(url, template);
+        res.status(200).set({ 'Content-Type': 'text/html' }).end(html);
+      } catch (err) {
+        next(err);
+      }
+    });
+    app.get("/", (req, res) => {
+  res.send("Express is working!");
+});
   } else {
     const distPath = path.join(process.cwd(), 'dist');
     app.use(express.static(distPath));
@@ -758,8 +799,10 @@ Format response as strict valid JSON:
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Server running on http://0.0.0.0:${PORT}`);
+  const HOST = '127.0.0.1';
+  app.listen(PORT, HOST, () => {
+    const publicUrl = `http://localhost:${PORT}`;
+    console.log(`Server running on ${publicUrl}`);
   });
 }
 

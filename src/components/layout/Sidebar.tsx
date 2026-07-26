@@ -61,17 +61,19 @@ export const Sidebar: React.FC = () => {
   return (
     <aside className="w-64 flex-shrink-0 border-r border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0B0F17] flex flex-col h-screen sticky top-0 transition-colors duration-200 z-20 select-none">
       {/* Workspace Header */}
-      <div className="p-4 border-b border-zinc-100 dark:border-zinc-800/60 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center text-white shadow-md shadow-blue-500/20">
-            <Layers className="w-5 h-5" />
+      <div className="p-5 border-b border-zinc-100 dark:border-zinc-800/60">
+        <div className="flex items-center gap-4">
+          <div className="w-12 h-12 rounded-xl bg-blue-600 flex items-center justify-center text-white shadow-md shadow-blue-500/20">
+            <Layers className="w-7 h-7" />
           </div>
+
           <div>
-            <h1 className="font-semibold text-zinc-900 dark:text-zinc-100 text-sm tracking-tight leading-none">
+            <h1 className="text-2xl font-bold tracking-tight text-zinc-900 dark:text-white">
               ProjectFlow
             </h1>
-            <span className="text-[11px] font-medium text-zinc-400 dark:text-zinc-500">
-              Enterprise Workspace
+
+            <span className="text-sm font-medium text-zinc-400 dark:text-zinc-500">
+                Plan • Track • Deliver
             </span>
           </div>
         </div>

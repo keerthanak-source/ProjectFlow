@@ -61,10 +61,10 @@ export const DashboardView: React.FC = () => {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100">
-            Welcome back, Avery
+            Welcome Back!
           </h1>
           <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
-            Here's what's happening across ProjectFlow today.
+            Everything you need to manage your workspace is right here.
           </p>
         </div>
 
